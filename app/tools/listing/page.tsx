@@ -1,9 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ListingForm } from '@/components/listing/ListingForm'
 import { ListingResult } from '@/components/listing/ListingResult'
 import type { ProductInput, GeneratedListing, ListingState } from '@/types/listing'
+
+const STORAGE_KEY = 'gab_last_condition'
 
 const DEFAULT_INPUT: ProductInput = {
   category: 'fountain_pen',
@@ -41,9 +43,35 @@ export default function ListingPage() {
     streamingText: '',
     isLoading: false,
     error: null,
+    saveError: null,  // 追加済み
   })
   const [isSaving, setIsSaving] = useState(false)
   const [savedItemId, setSavedItemId] = useState<string | null>(null)
+
+  // SSR安全: マウント後にlocalStorageからconditionを復元
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY) as ProductInput['condition'] | null
+    if (saved) setState((prev) => ({ ...prev, input: { ...prev.input, condition: saved } }))
+  }, [])
+
+  // conditionが変わるたびにlocalStorageへ保存
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, state.input.condition)
+  }, [state.input.condition])
+
+  // 生成エラーを3秒後に自動クリア
+  useEffect(() => {
+    if (!state.error) return
+    const t = setTimeout(() => setState((prev) => ({ ...prev, error: null })), 3000)
+    return () => clearTimeout(t)
+  }, [state.error])
+
+  // 保存エラーを3秒後に自動クリア
+  useEffect(() => {
+    if (!state.saveError) return
+    const t = setTimeout(() => setState((prev) => ({ ...prev, saveError: null })), 3000)
+    return () => clearTimeout(t)
+  }, [state.saveError])
 
   function handleInputChange(input: ProductInput) {
     setState((prev) => ({ ...prev, input, result: null, streamingText: '', error: null }))
@@ -51,9 +79,7 @@ export default function ListingPage() {
   }
 
   async function handleGenerate() {
-    setState((prev) => ({
-      ...prev, isLoading: true, streamingText: '', result: null, error: null,
-    }))
+    setState((prev) => ({ ...prev, isLoading: true, streamingText: '', result: null, error: null }))
     setSavedItemId(null)
 
     // ── ① ネットワークエラー（fetchそのものが失敗）──
@@ -93,7 +119,6 @@ export default function ListingPage() {
         if (done) break
         const chunk = decoder.decode(value, { stream: true })
         fullText += chunk
-        // ERRORマーカーが来たら生成失敗
         if (fullText.includes('\n\nERROR:')) {
           const errMsg = fullText.split('\n\nERROR:')[1]?.trim()
           setState((prev) => ({
@@ -108,17 +133,13 @@ export default function ListingPage() {
       const parsed = parseStreamedText(fullText)
       setState((prev) => ({ ...prev, result: parsed, streamingText: fullText, isLoading: false }))
     } catch {
-      setState((prev) => ({
-        ...prev, isLoading: false,
-        error: '生成に失敗しました。再試行してください。',
-      }))
+      setState((prev) => ({ ...prev, isLoading: false, error: '生成に失敗しました。再試行してください。' }))
     }
   }
 
   async function handleSave() {
     if (!state.result) return
     setIsSaving(true)
-
     try {
       const res = await fetch('/api/save-item', {
         method: 'POST',
@@ -126,14 +147,11 @@ export default function ListingPage() {
         body: JSON.stringify({ input: state.input, result: state.result }),
       })
       const data = await res.json() as { id?: string; error?: string }
-
-      if (!res.ok || data.error) {
-        throw new Error(data.error ?? '保存に失敗しました。')
-      }
+      if (!res.ok || data.error) throw new Error(data.error ?? '保存に失敗しました。')
       setSavedItemId(data.id ?? 'saved')
     } catch (error) {
       const message = error instanceof Error ? error.message : '保存に失敗しました。'
-      setState((prev) => ({ ...prev, error: message }))
+      setState((prev) => ({ ...prev, saveError: message }))
     } finally {
       setIsSaving(false)
     }
@@ -151,15 +169,22 @@ export default function ListingPage() {
       </header>
 
       <main className="max-w-6xl mx-auto p-6">
+        {/* 生成エラー：赤背景 */}
         {state.error && (
-          <div className="mb-5 bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700 flex items-start gap-2">
+          <div className="mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700 flex items-start gap-2">
             <span className="mt-0.5">⚠</span>
             <span>{state.error}</span>
           </div>
         )}
+        {/* 保存エラー：黄背景（生成エラーと区別） */}
+        {state.saveError && (
+          <div className="mb-4 bg-yellow-50 border border-yellow-200 rounded-lg px-4 py-3 text-sm text-yellow-800 flex items-start gap-2">
+            <span className="mt-0.5">⚠</span>
+            <span>{state.saveError}</span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          {/* 左：入力フォーム */}
           <div className="bg-white rounded-xl shadow-sm border p-6">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">① 商品情報を入力</h2>
             <ListingForm
@@ -169,8 +194,6 @@ export default function ListingPage() {
               isLoading={state.isLoading}
             />
           </div>
-
-          {/* 右：生成結果 */}
           <div className="bg-white rounded-xl shadow-sm border p-6 min-h-[480px]">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">② 生成された英文</h2>
             <ListingResult

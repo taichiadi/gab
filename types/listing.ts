@@ -51,5 +51,6 @@ export type ListingState = {
   result: GeneratedListing | null
   streamingText: string
   isLoading: boolean
-  error: string | null
+  error: string | null     // 生成エラー（赤）
+  saveError: string | null // 保存エラー（黄）
 }
