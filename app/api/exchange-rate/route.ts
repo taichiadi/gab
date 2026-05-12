@@ -1,32 +1,23 @@
-// 為替レート取得APIルート
-// APIキーをサーバーサイドで保持し、クライアントに公開しない
-// Next.jsのrevalidateで1時間キャッシュする
+export const revalidate = 3600
 
 export async function GET() {
-  const appId = process.env.OPEN_EXCHANGE_RATES_APP_ID
-
-  if (!appId) {
-    return Response.json(
-      { error: 'OPEN_EXCHANGE_RATES_APP_IDが設定されていません。' },
-      { status: 500 }
-    )
-  }
-
   try {
-    const res = await fetch(
-      `https://openexchangerates.org/api/latest.json?app_id=${appId}&symbols=JPY`,
-      { next: { revalidate: 3600 } }
-    )
+    const res = await fetch('https://open.er-api.com/v6/latest/USD', {
+      next: { revalidate: 3600 },
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
-    if (!res.ok) {
-      throw new Error(`為替APIエラー: ${res.status}`)
+    const data = await res.json() as {
+      rates: Record<string, number>
+      time_last_update_utc: string
     }
 
-    const data = await res.json() as { rates: { JPY: number }; timestamp: number }
+    const usdToJpy = data.rates['JPY']
+    if (!usdToJpy || usdToJpy <= 0) throw new Error('JPYレートが取得できません')
 
     return Response.json({
-      usdToJpy: data.rates.JPY,
-      fetchedAt: new Date(data.timestamp * 1000).toISOString(),
+      usdToJpy,
+      fetchedAt: data.time_last_update_utc,
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : '不明なエラー'

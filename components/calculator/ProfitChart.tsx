@@ -1,28 +1,26 @@
 'use client'
 
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recharts'
-import type { CalculatorResult } from '@/types/calculator'
+import type { CalcProfitResult } from '@/lib/calcProfit'
 
-type Props = { result: CalculatorResult }
+type Props = { result: CalcProfitResult }
 
-// グラフの各セグメントの色
-const SLICE_COLORS = {
-  profit:   '#22c55e', // green-500
-  purchase: '#3b82f6', // blue-500
-  ebayFee:  '#f59e0b', // amber-500
-  payment:  '#f97316', // orange-500
-  shipping: '#8b5cf6', // violet-500
-  packing:  '#ec4899', // pink-500
+const COLORS = {
+  profit:   '#22c55e',
+  purchase: '#3b82f6',
+  ebayFee:  '#f59e0b',
+  payment:  '#f97316',
+  shipping: '#8b5cf6',
+  packing:  '#ec4899',
 }
 
 function fmt(n: number) {
   return `${n.toLocaleString('ja-JP')}円`
 }
 
-type PieEntry = { name: string; value: number; color: string }
+type Slice = { name: string; value: number; color: string }
 
-// カスタムツールチップ
-function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payload: PieEntry }[] }) {
+function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payload: Slice }[] }) {
   if (!active || !payload?.length) return null
   const d = payload[0].payload
   return (
@@ -34,27 +32,26 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
 }
 
 export function ProfitChart({ result }: Props) {
-  // 赤字の場合は円グラフを表示しない
   if (result.netProfitJpy < 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-gray-400 text-sm">
+      <div className="flex items-center justify-center h-48 text-gray-400 text-sm">
         赤字のため内訳グラフを表示できません
       </div>
     )
   }
 
-  const data: PieEntry[] = [
-    { name: '純利益',              value: result.netProfitJpy,            color: SLICE_COLORS.profit },
-    { name: '仕入れ（税込）',      value: result.purchasePriceWithTaxJpy, color: SLICE_COLORS.purchase },
-    { name: 'eBay手数料',          value: result.ebayFeeJpy,              color: SLICE_COLORS.ebayFee },
-    { name: 'PayPal/Payoneer',     value: result.paymentFeeJpy,           color: SLICE_COLORS.payment },
-    { name: '国際送料',            value: result.shippingCostJpy,         color: SLICE_COLORS.shipping },
-    { name: '梱包',                value: result.packingCostJpy,          color: SLICE_COLORS.packing },
+  const data: Slice[] = [
+    { name: '純利益',    value: result.netProfitJpy,      color: COLORS.profit },
+    { name: '仕入れ',   value: result.purchasePriceJpy,  color: COLORS.purchase },
+    { name: 'eBay手数料', value: result.ebayFeeJpy,       color: COLORS.ebayFee },
+    { name: '決済手数料', value: result.paymentFeeJpy,    color: COLORS.payment },
+    { name: '送料',      value: result.shippingCostJpy,   color: COLORS.shipping },
+    { name: '梱包費',    value: result.packingCostJpy,    color: COLORS.packing },
   ].filter((d) => d.value > 0)
 
   return (
     <div>
-      <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">利益の内訳</p>
+      <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">コストの内訳（円グラフ）</p>
       <ResponsiveContainer width="100%" height={240}>
         <PieChart>
           <Pie
@@ -71,11 +68,7 @@ export function ProfitChart({ result }: Props) {
             ))}
           </Pie>
           <Tooltip content={<CustomTooltip />} />
-          <Legend
-            formatter={(value) => (
-              <span className="text-xs text-gray-700">{value}</span>
-            )}
-          />
+          <Legend formatter={(v) => <span className="text-xs text-gray-700">{v}</span>} />
         </PieChart>
       </ResponsiveContainer>
     </div>
