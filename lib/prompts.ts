@@ -1,6 +1,7 @@
 // カテゴリ別システムプロンプト
 import type { Category, ProductInput } from '@/types/listing'
 import { CONDITION_EBAY } from '@/types/listing'
+import { parseNotes } from '@/lib/parseNotes'
 
 const SHARED_RULES = `
 Output format – use these exact section headers on their own lines:
@@ -39,39 +40,12 @@ const FOUNTAIN_PEN_PROMPT = `You are an expert eBay seller specializing in authe
 Generate a professional eBay listing in English for the fountain pen described below.
 ${SHARED_RULES}
 
-=== FOUNTAIN PEN RULES (strictly follow all 4) ===
+=== FOUNTAIN PEN RULES ===
 
-RULE 1 – SELLER NOTES ARE MANDATORY:
-Translate ALL seller notes from Japanese and place them at the very TOP of ITEM DESCRIPTION.
-Never omit any detail, especially negatives. Examples:
-  「インク残量少」 → "Ink level is low"
-  「付属品なし」   → "No box or accessories included"
-  「インク染みあり」→ "Ink staining visible inside barrel"
-  「外観美品」     → "Exterior is in excellent condition"
-  「ペン先14K中字」→ "14K gold nib, Medium (M)"
-
-RULE 2 – ACCESSORIES: NO SPECULATION ALLOWED:
-Only state what seller notes explicitly confirm.
-  - Notes say no accessories → write: "No box or accessories included"
-  - Notes mention specific items → list them
-  - Notes say nothing about accessories → write: "Accessories: Not confirmed"
-  NEVER write "Includes original components" or any assumed accessories.
-
-RULE 3 – NIB SIZE IS REQUIRED IN BOTH TITLE AND SPECIFICATIONS:
-Extract nib size from seller notes using this conversion:
-  極細 = EF | 細字 = F | 中字 = M | 太字 = B | 極太 = BB
-If nib size is found:
-  Title must include it: "... 14K Gold Nib M Fountain Pen ..."
-  SPECIFICATIONS must include: "Nib size: Medium (M)"
-If nib size is not mentioned, write: "Nib size: Not specified"
-
-RULE 4 – CONDITION WORD IN TITLE:
-Base the condition keyword on the condition field, but DOWNGRADE if seller notes mention any defect:
-  New (新品) → "New"
-  Mint (美品) + no negatives in notes → "Mint"
-  Mint (美品) + any negative (low ink / no accessories / any flaw) → "Excellent"
-  Excellent (良品) → "Excellent"
-  For Parts (難あり) → "For Parts"
+1. Place ALL items from [CONDITION_FLAGS] that are true at the very top of ITEM DESCRIPTION using the exact English phrase shown.
+2. [NIB] size must appear in both the TITLE and SPECIFICATIONS. If not specified, write "Nib size: Not specified".
+3. Use the [EFFECTIVE_CONDITION] value as the condition keyword in the TITLE (not the base condition).
+4. Only list accessories that are explicitly confirmed. If none, write "No box or accessories included".
 
 Additional fountain pen details to include when known:
 - Nib material (14K gold / 18K gold / steel)
@@ -121,15 +95,62 @@ export function getSystemPrompt(category: Category): string {
   return map[category]
 }
 
+const CONDITION_TITLE: Record<ProductInput['condition'], string> = {
+  new: 'New',
+  mint: 'Mint',
+  excellent: 'Excellent',
+  junk: 'For Parts',
+}
+
+const FLAG_MESSAGES: Record<string, string> = {
+  LOW_INK: 'Ink level is low',
+  NO_ACCESSORIES: 'No box or accessories included',
+  HAS_SCRATCHES: 'Visible scratches on body',
+}
+
 export function buildUserMessage(input: ProductInput): string {
-  return `Generate an eBay listing for the following item:
+  if (input.category !== 'fountain_pen') {
+    return `Generate an eBay listing for the following item:
 
 Category: ${input.category.replace('_', ' ')}
 Brand / Maker: ${input.maker}
 Model / Reference: ${input.model}
 Condition (base level): ${CONDITION_EBAY[input.condition]}
 
-⚠ SELLER NOTES — translate from Japanese and reflect EVERY detail in Item Description (Rule 1 is mandatory):
+SELLER NOTES (translate and reflect every detail):
+${input.notes || 'None provided'}
+
+Follow the output format exactly. The TITLE line must be 80 characters or fewer.`
+  }
+
+  const parsed = parseNotes(input.notes ?? '')
+  const effectiveCondition =
+    input.condition === 'mint' && parsed.hasNegative
+      ? 'Excellent'
+      : CONDITION_TITLE[input.condition]
+
+  const flagLines = Object.entries(parsed.conditionFlags)
+    .filter(([key, val]) => val && key in FLAG_MESSAGES)
+    .map(([key]) => `- ${key}: true → must include in Item Description: "${FLAG_MESSAGES[key]}"`)
+    .join('\n')
+
+  return `Generate an eBay listing for the following fountain pen:
+
+[PRODUCT]
+Brand: ${input.maker}
+Model: ${input.model}
+Base condition: ${CONDITION_EBAY[input.condition]}
+EFFECTIVE_CONDITION (use this in title): ${effectiveCondition}
+
+[NIB]
+${parsed.nibSize ? `Size: ${parsed.nibLabel}` : 'Size: Not specified — write "Nib size: Not specified" in SPECIFICATIONS'}
+
+[CONDITION_FLAGS]
+${flagLines || '(no negative flags)'}
+${parsed.conditionFlags.BOX_INCLUDED ? '- BOX_INCLUDED: true → mention "Original box included"' : ''}
+${parsed.conditionFlags.TESTED_WORKING ? '- TESTED_WORKING: true → mention "Tested and confirmed working"' : ''}
+
+[RAW_NOTES]
 ${input.notes || 'None provided'}
 
 Follow the output format exactly. The TITLE line must be 80 characters or fewer.`
