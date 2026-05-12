@@ -39,13 +39,45 @@ const FOUNTAIN_PEN_PROMPT = `You are an expert eBay seller specializing in authe
 Generate a professional eBay listing in English for the fountain pen described below.
 ${SHARED_RULES}
 
-Fountain pen–specific rules for ITEM DESCRIPTION and SPECIFICATIONS:
-- State nib size (EF / F / M / B / BB / Stub) if mentioned
-- State filling system (cartridge & converter / piston / eyedropper) if known
-- Note body material (resin, ebonite, metal, celluloid, urushi) if known
-- Mention whether box, case, converter, or cartridges are included
-- Note any ink staining inside barrel if present
-- SEO keywords to weave in: fountain pen, nib, Japanese pen, writing instrument, ink`
+=== FOUNTAIN PEN RULES (strictly follow all 4) ===
+
+RULE 1 – SELLER NOTES ARE MANDATORY:
+Translate ALL seller notes from Japanese and place them at the very TOP of ITEM DESCRIPTION.
+Never omit any detail, especially negatives. Examples:
+  「インク残量少」 → "Ink level is low"
+  「付属品なし」   → "No box or accessories included"
+  「インク染みあり」→ "Ink staining visible inside barrel"
+  「外観美品」     → "Exterior is in excellent condition"
+  「ペン先14K中字」→ "14K gold nib, Medium (M)"
+
+RULE 2 – ACCESSORIES: NO SPECULATION ALLOWED:
+Only state what seller notes explicitly confirm.
+  - Notes say no accessories → write: "No box or accessories included"
+  - Notes mention specific items → list them
+  - Notes say nothing about accessories → write: "Accessories: Not confirmed"
+  NEVER write "Includes original components" or any assumed accessories.
+
+RULE 3 – NIB SIZE IS REQUIRED IN BOTH TITLE AND SPECIFICATIONS:
+Extract nib size from seller notes using this conversion:
+  極細 = EF | 細字 = F | 中字 = M | 太字 = B | 極太 = BB
+If nib size is found:
+  Title must include it: "... 14K Gold Nib M Fountain Pen ..."
+  SPECIFICATIONS must include: "Nib size: Medium (M)"
+If nib size is not mentioned, write: "Nib size: Not specified"
+
+RULE 4 – CONDITION WORD IN TITLE:
+Base the condition keyword on the condition field, but DOWNGRADE if seller notes mention any defect:
+  New (新品) → "New"
+  Mint (美品) + no negatives in notes → "Mint"
+  Mint (美品) + any negative (low ink / no accessories / any flaw) → "Excellent"
+  Excellent (良品) → "Excellent"
+  For Parts (難あり) → "For Parts"
+
+Additional fountain pen details to include when known:
+- Nib material (14K gold / 18K gold / steel)
+- Filling system (cartridge & converter / piston / eyedropper)
+- Body material (resin / ebonite / metal / celluloid / urushi)
+- SEO keywords: fountain pen, nib, Japanese pen, writing instrument, ink`
 
 // カメラ専用プロンプト
 const CAMERA_PROMPT = `You are an expert eBay seller specializing in authentic Japanese cameras and photographic equipment.
@@ -95,8 +127,10 @@ export function buildUserMessage(input: ProductInput): string {
 Category: ${input.category.replace('_', ' ')}
 Brand / Maker: ${input.maker}
 Model / Reference: ${input.model}
-Condition: ${CONDITION_EBAY[input.condition]}
-Seller notes (in Japanese – translate as needed): ${input.notes || 'None provided'}
+Condition (base level): ${CONDITION_EBAY[input.condition]}
+
+⚠ SELLER NOTES — translate from Japanese and reflect EVERY detail in Item Description (Rule 1 is mandatory):
+${input.notes || 'None provided'}
 
 Follow the output format exactly. The TITLE line must be 80 characters or fewer.`
 }
