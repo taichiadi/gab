@@ -52,26 +52,38 @@ export default function ListingPage() {
 
   async function handleGenerate() {
     setState((prev) => ({
-      ...prev,
-      isLoading: true,
-      streamingText: '',
-      result: null,
-      error: null,
+      ...prev, isLoading: true, streamingText: '', result: null, error: null,
     }))
     setSavedItemId(null)
 
+    // ── ① ネットワークエラー（fetchそのものが失敗）──
+    let res: Response
     try {
-      const res = await fetch('/api/generate-listing', {
+      res = await fetch('/api/generate-listing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.input),
       })
+    } catch {
+      setState((prev) => ({
+        ...prev, isLoading: false,
+        error: 'ネットワークエラー: インターネット接続を確認して再試行してください。',
+      }))
+      return
+    }
 
-      if (!res.ok || !res.body) {
-        const text = await res.text()
-        throw new Error(text || `APIエラー: ${res.status}`)
-      }
+    // ── ② APIエラー（サーバーが非200を返した）──
+    if (!res.ok || !res.body) {
+      const text = await res.text()
+      setState((prev) => ({
+        ...prev, isLoading: false,
+        error: `APIエラー (${res.status}): ${text || '生成に失敗しました。再試行してください。'}`,
+      }))
+      return
+    }
 
+    // ── ③ ストリーミング読み取り ──
+    try {
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let fullText = ''
@@ -81,24 +93,25 @@ export default function ListingPage() {
         if (done) break
         const chunk = decoder.decode(value, { stream: true })
         fullText += chunk
-        // ERRORマーカーが来たら即終了
+        // ERRORマーカーが来たら生成失敗
         if (fullText.includes('\n\nERROR:')) {
-          const errMsg = fullText.split('\n\nERROR:')[1]
-          throw new Error(errMsg?.trim() || '生成中にエラーが発生しました。')
+          const errMsg = fullText.split('\n\nERROR:')[1]?.trim()
+          setState((prev) => ({
+            ...prev, isLoading: false,
+            error: `生成に失敗しました。再試行してください。（${errMsg ?? '不明なエラー'}）`,
+          }))
+          return
         }
         setState((prev) => ({ ...prev, streamingText: fullText }))
       }
 
       const parsed = parseStreamedText(fullText)
+      setState((prev) => ({ ...prev, result: parsed, streamingText: fullText, isLoading: false }))
+    } catch {
       setState((prev) => ({
-        ...prev,
-        result: parsed,
-        streamingText: fullText,
-        isLoading: false,
+        ...prev, isLoading: false,
+        error: '生成に失敗しました。再試行してください。',
       }))
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '不明なエラーが発生しました。'
-      setState((prev) => ({ ...prev, isLoading: false, error: message }))
     }
   }
 
